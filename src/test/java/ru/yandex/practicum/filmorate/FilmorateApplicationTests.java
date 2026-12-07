@@ -1,488 +1,592 @@
 package ru.yandex.practicum.filmorate;
 
 import lombok.RequiredArgsConstructor;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
+import org.springframework.boot.test.autoconfigure.jdbc.JdbcTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.ComponentScan;
 import org.springframework.http.*;
-import ru.yandex.practicum.filmorate.exception.DuplicatedDataException;
-import ru.yandex.practicum.filmorate.exception.ValidationException;
+import ru.yandex.practicum.filmorate.dto.LikeFilmsDto;
+import ru.yandex.practicum.filmorate.dto.PopularFilmDto;
 import ru.yandex.practicum.filmorate.model.Film;
+import ru.yandex.practicum.filmorate.model.Genre;
+import ru.yandex.practicum.filmorate.model.Rating;
 import ru.yandex.practicum.filmorate.model.User;
-import ru.yandex.practicum.filmorate.service.FilmService;
-import ru.yandex.practicum.filmorate.service.UserService;
+import ru.yandex.practicum.filmorate.storage.dal.*;
 
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.List;
+import java.util.Optional;
+
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.*;
 
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-@RequiredArgsConstructor
+
+@JdbcTest
+@AutoConfigureTestDatabase
+@RequiredArgsConstructor(onConstructor_ = @Autowired)
 class FilmorateApplicationTests {
 
-	@Autowired
-	FilmService filmService;
-	@Autowired
-	UserService userService;
+	//все класс для работ с базой данных
+	private final UserDbStorage userStorage;
+	private final LikeFilmDbStorage likeFilmDbStorage;
+	private final FilmDbStorage filmDbStorage;
+	private final GenreDbStorage genreDbStorage;
+	private final RatingDbStorage ratingDbStorage;
+	private final PopularFilmDbStorage popularFilmDbStorage;
+	private final FriendshipDbStorage friendshipDbStorage;
 
-	@Autowired
-	private TestRestTemplate restTemplate;
-
-	HttpHeaders headers;
-
-	@Test
-	void contextLoads() {
+	//установка связей
+	@TestConfiguration
+	@ComponentScan(basePackageClasses = UserDbStorage.class)
+	static class JdbcComponentsConfig {
 	}
 
-	@BeforeEach
-	void setUpSetting() {
-		headers = new HttpHeaders();
-		headers.setContentType(MediaType.APPLICATION_JSON);
+	//тестирование поиска пользователя по id
+	@Test
+	void testFindUserById() {
+		//добавление пользователя
+		User user = new User();
+
+		user.setEmail("example@fdk.ff");
+		user.setName("Name 2");
+		user.setLogin("Login2");
+		user.setBirthday(LocalDate.of(1980,4,4));
+
+		User result = userStorage.addUser(user);
+
+		//проверка корректного поиска по id
+		Optional<User> userOptional = userStorage.findByIdUser(result.getId());
+
+		assertThat(userOptional)
+				.isPresent()
+				.hasValueSatisfying(u ->
+						assertThat(u).hasFieldOrPropertyWithValue("id", result.getId()));
 	}
 
-	//проверка контроллеров на пустые запросы и корректные запросы
+	//тестирование создания нового пользователя
 	@Test
-	void server_reacts_to_empty_request_with_400_film() {
-		// Отправляем пустой JSON {}
-		ResponseEntity<String> response = restTemplate.postForEntity(
-				"/films",
-				new HttpEntity<>("{}", headers),
-				String.class
-		);
+	void testCreateUser() {
+		//добавление пользователей
+		User user = new User();
+		user.setEmail("fjdlkfj@fdk.ff");
+		user.setName("Name 1");
+		user.setLogin("Login1");
+		user.setBirthday(LocalDate.of(1980,4,4));
 
-		// Проверяем, что сервер реально вернул статус 500
-		assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
+		User result = userStorage.addUser(user);
+
+		//проверка на корректность создания пользователя
+		assertThat(result).hasFieldOrPropertyWithValue("id", user.getId());
+		assertThat(result).hasFieldOrPropertyWithValue("name", "Name 1");
+		assertThat(result).hasFieldOrPropertyWithValue("login", "Login1");
 	}
 
+	//тестирование создания нового пользователя
+	//некорректные данные
 	@Test
-	void server_reacts_to_valid_request_with_200_film() {
-		String validJson = "{\"name\":\"Test Film\",\"description\":\"Good description\",\"releaseDate\":\"1995-12-27\",\"duration\":120}";
+	void testIncorrectDataCreateUser() {
+		//не указать данные
+		User user = new User();
+		user.setEmail("fjdlkfj@fdk.ff");
+		user.setName("Name 1");
+		user.setBirthday(LocalDate.of(1980,4,4));
 
-		ResponseEntity<String> response = restTemplate.postForEntity(
-				"/films",
-				new HttpEntity<>(validJson, headers),
-				String.class
-		);
+		assertThrows(Throwable.class,() -> userStorage.addUser(user));
 
-		// Проверяем, что сервер реально вернул статус 200
-		assertEquals(HttpStatus.OK, response.getStatusCode());
+		User user1 = new User();
+		user1.setEmail("fjdlkfj@fdk.ff");
+		user1.setName("Name 1");
+		user1.setLogin("Login1");
+		user1.setBirthday(LocalDate.of(1980,4,4));
+
+		userStorage.addUser(user1);
+
+		//если будут одинаковые значение у полей с UNIQUE
+		User user2 = new User();
+		user2.setEmail("fjdlkfj@fdk.ff");
+		user2.setName("Name 3");
+		user2.setLogin("Loginr545");
+		user2.setBirthday(LocalDate.of(1980,4,4));
+
+		assertThrows(Throwable.class,() -> userStorage.addUser(user2));
 	}
 
+	//тестирование получения всех пользователей и размера
 	@Test
-	void server_reacts_to_empty_request_with_400_user() {
-		// Отправляем пустой JSON {}
-		ResponseEntity<String> response = restTemplate.postForEntity(
-				"/users",
-				new HttpEntity<>("{}", headers),
-				String.class
-		);
+	void testFindAllAndSizeUser() {
+		//проверка получения всех пользователей
+		Collection<User> users = userStorage.findAll();
 
-		// Проверяем, что сервер реально вернул статус 500
-		assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
+		assertEquals(0,userStorage.sizeUser());
+		assertEquals(0,users.size());
+
+		//добавление пользователей
+		User user1 = new User();
+		user1.setEmail("fjdlkfjsfsd@fdk.ff");
+		user1.setName("Name 1");
+		user1.setLogin("Login4");
+		user1.setBirthday(LocalDate.of(1980,4,4));
+
+		User user2 = new User();
+		user2.setEmail("fjdlkfjsxcss@fdk.ff");
+		user2.setName("Name 1");
+		user2.setLogin("Login6");
+		user2.setBirthday(LocalDate.of(1980,4,4));
+
+		User result1 = userStorage.addUser(user1);
+		User result2 = userStorage.addUser(user2);
+
+		//проверка получения всех пользователей
+		users = userStorage.findAll();
+
+		assertEquals(2,userStorage.sizeUser());
+		assertEquals(2,users.size());
+
+		//проверка корректного получение пользователя по почте
+		Optional<User> user3 = userStorage.findByEmail("fjdlkfjsxcss@fdk.ff");
+
+		assertThat(user3)
+				.isPresent()
+				.hasValueSatisfying(u ->
+						assertThat(u).hasFieldOrPropertyWithValue("id", result2.getId()));
 	}
 
+	//тестирование обновления данных пользователя
 	@Test
-	void server_reacts_to_valid_request_with_200_user() {
-		String validJson = "{\"login\":\"dolore\",\"name\":\"Nick Name\",\"email\":\"mail@mail.ru\",\"birthday\":\"1946-08-20\"}";
+	void testUpdateUser() {
+		//добавление пользователя
+		User user1 = new User();
+		user1.setEmail("fjdlkfjsfsd@fdk.ff");
+		user1.setName("Name 1");
+		user1.setLogin("Login4");
+		user1.setBirthday(LocalDate.of(1980,4,4));
 
-		ResponseEntity<String> response = restTemplate.postForEntity(
-				"/users",
-				new HttpEntity<>(validJson, headers),
-				String.class
-		);
+		User result1 = userStorage.addUser(user1);
 
-		// Проверяем, что сервер реально вернул статус 200
-		assertEquals(HttpStatus.OK, response.getStatusCode());
+		//заполнение пользователя, с помощью которого будет происходить обновление данных
+		User user2 = new User();
+		user2.setId(result1.getId());
+		user2.setName("Леша");
+
+		//проверка корректного обновления данных пользователя
+		assertEquals(user2.getId(),result1.getId());
+		result1.setName("Леша");
+
+		User result = userStorage.updateUser(result1);
+
+		assertThat(result).hasFieldOrPropertyWithValue("id", user2.getId());
+		assertThat(result).hasFieldOrPropertyWithValue("login", result1.getLogin());
+		assertThat(result).hasFieldOrPropertyWithValue("name", user2.getName());
 	}
 
-	//проверим работу аннотацию для email @Email и @Valid
+	//тестирование обновления данных пользователя
+	//некорректные даные
 	@Test
-	void server_reacts_to_incorrect_emai_with_400_user() {
-		String incorrectEmail = "{\"login\":\"dolore\",\"name\":\"Nick Name\",\"email\":\"это-неправильный?эмейл@\",\"birthday\":\"1946-08-20\"}";
+	void testIncorrectUpdateUser() {
+		//добавление пользователя
+		User user1 = new User();
+		user1.setEmail("fjdlkfjsfsd@fdk.ff");
+		user1.setName("Name 1");
+		user1.setLogin("Login4");
+		user1.setBirthday(LocalDate.of(1980,4,4));
 
-		ResponseEntity<String> response = restTemplate.postForEntity(
-				"/users",
-				new HttpEntity<>(incorrectEmail, headers),
-				String.class
-		);
+		User result1 = userStorage.addUser(user1);
 
-		// Проверяем, что сервер реально вернул статус 400
-		assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
+		User user2 = new User();
+		user2.setEmail("fjdlkfj@fdk.ff");
+		user2.setName("Name 1");
+		user2.setLogin("Login1");
+		user2.setBirthday(LocalDate.of(1980,4,4));
 
-		// Проверяем, что сервер реально вернул статус 400, так @Valid автоматически возращает
-		//ошибку некорректных данных
-		incorrectEmail = "{\"login\":\"dolore\",\"name\":\"Nick Name\",\"email\":\"это-неправильный?эмейл\",\"birthday\":\"1946-08-20\"}";
+		User result2 = userStorage.addUser(user2);
 
-		ResponseEntity<String> response1 = restTemplate.postForEntity(
-				"/users",
-				new HttpEntity<>(incorrectEmail, headers),
-				String.class
-		);
+		//заполнение пользователя, с помощью которого будет происходить обновление данных
+		//указываем одинаковую с другим пользователем почту
+		User user3 = new User();
+		user3.setId(result1.getId());
+		user3.setEmail(result2.getEmail());
 
-		// Проверяем, что сервер реально вернул статус 400, так @Valid автоматически возращает
-		//ошибку некорректных данных
-		assertEquals(HttpStatus.BAD_REQUEST, response1.getStatusCode());
+		//проверка что добавление не происходит
+		assertEquals(user3.getId(),result1.getId());
+		result1.setEmail(user3.getEmail());
+
+		assertThrows(Throwable.class,() -> userStorage.updateUser(result1));
 	}
 
-	//теперь сделаем проверку самих сервисов
-	//ФИЛЬМЫ
-
-	//проверяем название фильма
+	//тестируем добавления фильмов, лайков
+	//получение всех пользователей, которые поставили лайк
+	//удаление лайков
 	@Test
-	void service_reacts_to_incorrect_name_film() {
-		//когда название пустое
-		Film emptyName = new Film();
-		emptyName.setDescription("Описание фильма длиной меньше 200 символов");
-		emptyName.setReleaseDate(LocalDate.of(2020, 1, 1));
-		emptyName.setDuration(120);
+	void testCreateFilmsAndLike() {
+		//создание фильмов для тестов
+		Film film = new Film();
+		film.setName("Матрица");
+		film.setDescription("Культовый киберпанк-боевик");
+		film.setReleaseDate(LocalDate.of(1999, 3, 31));
+		film.setDuration(136);
+		film.setRating(ratingDbStorage.findById(1).get());
 
-		//проверяем, что ошибка поймана
-		assertThrows(ValidationException.class,() -> filmService.create(emptyName));
+		filmDbStorage.addFilm(film);
 
-		Film nameOnlySpace = new Film();
-		nameOnlySpace.setName("     ");
-		nameOnlySpace.setDescription("Описание фильма длиной меньше 200 символов");
-		nameOnlySpace.setReleaseDate(LocalDate.of(2020, 1, 1));
-		nameOnlySpace.setDuration(120);
+		//создание пользователей для тестов
+		User user1 = new User();
+		user1.setEmail("fjdlkfjsfsd@fdk.ff");
+		user1.setName("Name 1");
+		user1.setLogin("Login4");
+		user1.setBirthday(LocalDate.of(1980,4,4));
 
-		//проверяем, что ошибка поймана
-		assertThrows(ValidationException.class,() -> filmService.create(nameOnlySpace));
+		User result1 = userStorage.addUser(user1);
+
+		User user2 = new User();
+		user2.setEmail("fjdlkfj@fdk.ff");
+		user2.setName("Name 1");
+		user2.setLogin("Login1");
+		user2.setBirthday(LocalDate.of(1980,4,4));
+
+		User result2 = userStorage.addUser(user2);
+
+		//добавление лайков
+		LikeFilmsDto like1 = likeFilmDbStorage.addLike(result1.getId(),film.getId());
+		LikeFilmsDto like2 = likeFilmDbStorage.addLike(result2.getId(),film.getId());
+
+		//если подать некорретные id
+		assertThrows(Throwable.class,() -> likeFilmDbStorage.addLike(11000L,10000L));
+
+		//проврека на правильное добавление лайка
+		List<User> likedUser = new ArrayList<>(userStorage.findUserLikedFilm(film.getId()));
+
+		assertThat(likedUser.get(0))
+						.hasFieldOrPropertyWithValue("id", result1.getId());
+		assertThat(likedUser.get(1))
+				.hasFieldOrPropertyWithValue("id", result2.getId());
+
+		//удаляем лайки
+		LikeFilmsDto like3 = likeFilmDbStorage.removeLike(result1.getId(),film.getId());
+
+		List<User> likedUser2 = new ArrayList<>(userStorage.findUserLikedFilm(film.getId()));
+
+		assertThat(likedUser2.get(0))
+				.hasFieldOrPropertyWithValue("id", result2.getId());
+
+		//если подать некорретные id
+		assertThrows(Throwable.class,() -> likeFilmDbStorage.removeLike(11000L,10000L));
+
+		//найти количество лайков на фильме
+		Optional<LikeFilmsDto> likeFilmsDto = likeFilmDbStorage.findLikedFilm(film.getId());
+
+		assertEquals(1,likeFilmsDto.get().getLike().size());
 	}
 
-	//проверяем длину описания
+	//тестирование обновления фильма
 	@Test
-	void service_reacts_to_incorrect_and_correct_description_film() {
-		//когда название пустое
-		Film emptyDescription = new Film();
-		emptyDescription.setName("Test Name");
-		emptyDescription.setReleaseDate(LocalDate.of(2020, 1, 1));
-		emptyDescription.setDuration(120);
+	void testUpdateFilm() {
+		//создание фильмов для тестов
+		Film film = new Film();
+		film.setName("Матрица");
+		film.setDescription("Культовый киберпанк-боевик");
+		film.setReleaseDate(LocalDate.of(1999, 3, 31));
+		film.setDuration(136);
+		film.setRating(ratingDbStorage.findById(1).get());
 
-		//проверяем, что ошибка не была поймана
-		assertDoesNotThrow(() -> {
-			Film result = filmService.create(emptyDescription);
-			assertTrue(result.getDescription().isEmpty());
-		});
+		filmDbStorage.addFilm(film);
 
-		//когда содержит количество символов диапозоне
+		Film film1 = new Film();
+		film1.setId(film.getId());
+		film1.setName("City Of City");
 
-		Film descriptionCorrect = new Film();
-		descriptionCorrect.setName("Test Name");
-		descriptionCorrect.setDescription("Описание фильма длиной меньше 200 символов");
-		descriptionCorrect.setReleaseDate(LocalDate.of(2020, 1, 1));
-		descriptionCorrect.setDuration(120);
+		//проверяем на соответствие и преобразуем первый
+		assertEquals(film1.getId(),film.getId());
+		film.setName(film1.getName());
 
-		//проверяем, что ошибка не была поймана
-		assertDoesNotThrow(() -> {
-			Film result = filmService.create(descriptionCorrect);
-			assertEquals("Описание фильма длиной меньше 200 символов", result.getDescription());
-		});
+		Film result = filmDbStorage.updateFilm(film);
 
-		//когда содержит ровно 200 символов
-		Film descriptionUnderMaxChar = new Film();
-		descriptionUnderMaxChar.setName("Test Name");
-		descriptionUnderMaxChar.setDescription("В заброшенной обсерватории астроном замечает странную аномалию: " +
-				"звёзды гаснут в чётком порядке. Приборы один за другим выходят из строя а в эфире звучит " +
-				"чужой голос — будто из иной, далёкой реальности");
-		descriptionUnderMaxChar.setReleaseDate(LocalDate.of(2020, 1, 1));
-		descriptionUnderMaxChar.setDuration(120);
+		assertThat(result)
+				.hasFieldOrPropertyWithValue("id", film1.getId());
 
-		assertEquals(200,descriptionUnderMaxChar.getDescription().length());
+		assertThat(result)
+				.hasFieldOrPropertyWithValue("name", film1.getName());
 
-		//проверяем, что ошибка не была поймана
-		assertDoesNotThrow(() -> {
-			Film result = filmService.create(descriptionUnderMaxChar);
-			assertEquals(200, result.getDescription().length());
-		});
+		//если не указать id
+		Film film2 = new Film();
+		film2.setName("jfdjfk");
 
-		//когда содержит 201 символ
-		Film descriptionMoreOneChar = new Film();
-		descriptionMoreOneChar.setName("Test Name");
-		descriptionMoreOneChar.setDescription("В заброшенной обсерватории астроном замечает странную аномалию: " +
-				"звёзды гаснут в чётком порядке. Приборы один за другим выходят из строя, а в эфире звучит " +
-				"чужой голос — будто из иной, далёкой реальности");
-		descriptionMoreOneChar.setReleaseDate(LocalDate.of(2020, 1, 1));
-		descriptionMoreOneChar.setDuration(120);
+		assertNotEquals(film2.getId(),film.getId());
+		film2.setDescription(film.getDescription());
+		film2.setReleaseDate(film.getReleaseDate());
+		film2.setDuration(film.getDuration());
+		film2.setRating(film.getRating());
 
-		assertEquals(201,descriptionMoreOneChar.getDescription().length());
+		assertThrows(Throwable.class,() -> filmDbStorage.updateFilm(film2));
 
-		//проверяем, что ошибка была поймана
-		assertThrows(ValidationException.class,() -> filmService.create(descriptionMoreOneChar));
+		Optional<Film> result2 = filmDbStorage.findByIdFilm(film.getId());
 
-		//когда содержит 250 символов
-		Film descriptionMore = new Film();
-		descriptionMore.setName("Test Name");
-		descriptionMore.setDescription("Астроном смотрит в окуляр. Звёзды гаснут по порядку. " +
-				"Приборы один за другим щёлкают и гаснут. В эфире — чужой голос, будто из другой вселенной. " +
-				"Пот стекает по шее, но он не отрывается от линзы. Тишина давит, экраны мерцают. " +
-				"Холод пробирает до костей.");
-		descriptionMore.setReleaseDate(LocalDate.of(2020, 1, 1));
-		descriptionMore.setDuration(120);
-
-		assertEquals(250,descriptionMore.getDescription().length());
-
-
-		//проверяем, что ошибка была поймана
-		assertThrows(ValidationException.class,() -> filmService.create(descriptionMore));
+		assertThat(result2)
+				.isPresent()
+				.hasValueSatisfying(u ->
+						assertThat(u).hasFieldOrPropertyWithValue("id", film.getId()));
 	}
 
-	//проверяем дату реализации
+	//тестирование поиска всей информации о фильмах
 	@Test
-	void service_reacts_to_incorrect_and_correct_data_release_film() {
-		//когда не указано
-		Film filmWhenDataReleaseEmpty = new Film();
-		filmWhenDataReleaseEmpty.setName("Test Name");
-		filmWhenDataReleaseEmpty.setDescription("Описание фильма длиной меньше 200 символов");
-		filmWhenDataReleaseEmpty.setDuration(120);
+	void testFindAllAndSize() {
+		//проверка получение всех фильмов
+		Collection<Film> films = filmDbStorage.findAll();
 
-		//проверяем, что ошибка была поймана
-		assertThrows(ValidationException.class,() -> filmService.create(filmWhenDataReleaseEmpty));
+		assertEquals(0,films.size());
+		assertEquals(0,filmDbStorage.sizeFilms());
 
-		//когда дата позже 28 декабря 1895 года
-		Film filmWhenDataReleaseAfter = new Film();
-		filmWhenDataReleaseAfter.setName("Test Name");
-		filmWhenDataReleaseAfter.setDescription("Описание фильма длиной меньше 200 символов");
-		filmWhenDataReleaseAfter.setReleaseDate(LocalDate.of(2020, 1, 1));
-		filmWhenDataReleaseAfter.setDuration(120);
+		//проверка на добавления фильмов
+		//если не указать одно значение
+		Film film = new Film();
+		film.setName("Матрица");
+		film.setDescription("Культовый киберпанк-боевик");
+		film.setReleaseDate(LocalDate.of(1999, 3, 31));
+		film.setDuration(136);
 
-		//проверяем, что ошибка не была поймана
-		assertDoesNotThrow(() -> {
-			Film result = filmService.create(filmWhenDataReleaseAfter);
-			assertEquals(LocalDate.of(2020, 1, 1),result.getReleaseDate());
-		});
+		assertThrows(Throwable.class,() -> filmDbStorage.addFilm(film));
 
-		//когда ровно 28 декабря 1895 года
-		Film filmWhenDataReleaseNow = new Film();
-		filmWhenDataReleaseNow.setName("Test Name");
-		filmWhenDataReleaseNow.setDescription("Описание фильма длиной меньше 200 символов");
-		filmWhenDataReleaseNow.setReleaseDate(LocalDate.of(1895, 12, 28));
-		filmWhenDataReleaseNow.setDuration(120);
+		assertEquals(0,films.size());
+		assertEquals(0,filmDbStorage.sizeFilms());
 
-		//проверяем, что ошибка не была поймана
-		assertDoesNotThrow(() -> {
-			Film result = filmService.create(filmWhenDataReleaseNow);
+		//если указать все значение (добавление недостающего элемента)
+		film.setRating(ratingDbStorage.findById(1).get());
 
-			assertEquals(LocalDate.of(1895, 12, 28),result.getReleaseDate());
-		});
+		filmDbStorage.addFilm(film);
 
-		//когда раньше на один день
-		Film filmWhenDataReleaseBeforeOneDay = new Film();
-		filmWhenDataReleaseBeforeOneDay.setName("Test Name");
-		filmWhenDataReleaseBeforeOneDay.setDescription("Описание фильма длиной меньше 200 символов");
-		filmWhenDataReleaseBeforeOneDay.setReleaseDate(LocalDate.of(1895, 12, 27));
-		filmWhenDataReleaseBeforeOneDay.setDuration(120);
+		//проверка корректное получение всех фильмов
+		films = filmDbStorage.findAll();
 
-		//проверяем, что ошибка была поймана
-		assertThrows(ValidationException.class,() -> filmService.create(filmWhenDataReleaseBeforeOneDay));
-
-		//когда намного раньше
-		Film filmWhenDataReleaseBeforeMore = new Film();
-		filmWhenDataReleaseBeforeMore.setName("Test Name");
-		filmWhenDataReleaseBeforeMore.setDescription("Описание фильма длиной меньше 200 символов");
-		filmWhenDataReleaseBeforeMore.setReleaseDate(LocalDate.of(1800, 12, 27));
-		filmWhenDataReleaseBeforeMore.setDuration(120);
-
-		//проверяем, что ошибка была поймана
-		assertThrows(ValidationException.class,() -> filmService.create(filmWhenDataReleaseBeforeMore));
+		assertEquals(1,films.size());
+		assertEquals(1,filmDbStorage.sizeFilms());
 	}
 
-	//проверим продолжительность фильмов
+	//тестирование получение данных о рейтингах
 	@Test
-	void service_reacts_to_incorrect_and_correct_duraction_film() {
-		//когда продолжительность не передана
-		Film filmWhenEmptyDuration = new Film();
-		filmWhenEmptyDuration.setName("Test Name");
-		filmWhenEmptyDuration.setDescription("Описание фильма длиной меньше 200 символов");
-		filmWhenEmptyDuration.setReleaseDate(LocalDate.of(2020, 1, 1));
+	void testRatingAllAndFindById() {
+		Collection<Rating> ratings = ratingDbStorage.findAll();
 
-		//проверяем, что ошибка была поймана
-		assertThrows(ValidationException.class,() -> filmService.create(filmWhenEmptyDuration));
-
-		//продолжительность правильная
-		Film filmWhenCorrectDuration = new Film();
-		filmWhenCorrectDuration.setName("Test Name");
-		filmWhenCorrectDuration.setDescription("Описание фильма длиной меньше 200 символов");
-		filmWhenCorrectDuration.setReleaseDate(LocalDate.of(2020, 1, 1));
-		filmWhenCorrectDuration.setDuration(120);
-
-		//проверяем, что ошибка не была поймана
-		assertDoesNotThrow(() -> {
-			Film result = filmService.create(filmWhenCorrectDuration);
-			assertEquals(120,result.getDuration());
-		});
-
-		//когда равно нулю
-		Film filmWhenZeroDuration = new Film();
-		filmWhenZeroDuration.setName("Test Name");
-		filmWhenZeroDuration.setDescription("Описание фильма длиной меньше 200 символов");
-		filmWhenZeroDuration.setReleaseDate(LocalDate.of(2020, 1, 1));
-		filmWhenZeroDuration.setDuration(0);
-
-		//проверяем, что ошибка была поймана
-		assertThrows(ValidationException.class,() -> filmService.create(filmWhenZeroDuration));
-
-		//когда продолжительность отрицательная
-		Film filmWhenNegativeDuration = new Film();
-		filmWhenNegativeDuration.setName("Test Name");
-		filmWhenNegativeDuration.setDescription("Описание фильма длиной меньше 200 символов");
-		filmWhenNegativeDuration.setReleaseDate(LocalDate.of(2020, 1, 1));
-		filmWhenNegativeDuration.setDuration(-200);
-
-		//проверяем, что ошибка была поймана
-		assertThrows(ValidationException.class,() -> filmService.create(filmWhenNegativeDuration));
+		assertEquals(5,ratings.size());
 	}
 
-	//ПОЛЬЗОВАТЕЛИ
-	//проверяем электронную почту
+	//тестирование получения данных о друзьях
 	@Test
-	void service_reacts_to_incorrect_and_correct_email_user() {
-		//когда не передали почту
-		User userEmptyEmail = new User();
-		userEmptyEmail.setBirthday(LocalDate.of(2020, 1, 1));
-		userEmptyEmail.setLogin("testlogin");
-		userEmptyEmail.setName("testname");
+	void testWorkFriendship() {
+		//добавление пользователей для тестов
+		User user1 = new User();
+		user1.setEmail("testuser1@mail.ru");
+		user1.setBirthday(LocalDate.of(2000,5,1));
+		user1.setLogin("Login1");
+		user1.setName("Name 1");
 
-		//проверяем, что ошибка была поймана
-		assertThrows(ValidationException.class,() -> userService.create(userEmptyEmail));
+		userStorage.addUser(user1);
 
-		//когда нет символа @
-		User userWithoutCharEmail = new User();
-		userWithoutCharEmail.setBirthday(LocalDate.of(2020, 1, 1));
-		userWithoutCharEmail.setLogin("testlogin");
-		userWithoutCharEmail.setName("testname");
-		userWithoutCharEmail.setEmail("testmail.com");
+		User user2 = new User();
+		user2.setEmail("testuser2@mail.ru");
+		user2.setBirthday(LocalDate.of(2000,5,1));
+		user2.setLogin("Login2");
+		user2.setName("Name 2");
+		userStorage.addUser(user2);
 
-		//проверяем, что ошибка была поймана
-		assertThrows(ValidationException.class,() -> userService.create(userWithoutCharEmail));
+		//добавление в друзья
+		//если указать неверные id
+		assertThrows(Throwable.class,() -> friendshipDbStorage.addFriend(123232,1321323));
 
-		//правильная почта
-		User userCorrectEmail = new User();
-		userCorrectEmail.setBirthday(LocalDate.of(2020, 1, 1));
-		userCorrectEmail.setLogin("testlogin");
-		userCorrectEmail.setName("testname");
-		userCorrectEmail.setEmail("test@mail.com");
+		//если указать правильный id
+		friendshipDbStorage.addFriend(user1.getId(),user2.getId());
 
-		//проверяем, что ошибка не была поймана
-		assertDoesNotThrow(() -> {
-			User result = userService.create(userCorrectEmail);
-			assertEquals("test@mail.com",result.getEmail());
-		});
+		//проверка на корректность добавления в друзья
+		List<User> friends = new ArrayList<>(friendshipDbStorage.findListFriendsUser(user1.getId()));
 
-		//когда такая почта уже существует
-		User userDuplicateEmail = new User();
-		userDuplicateEmail.setBirthday(LocalDate.of(2020, 1, 1));
-		userDuplicateEmail.setLogin("testlogin2");
-		userDuplicateEmail.setName("testname2");
-		userDuplicateEmail.setEmail("test@mail.com");
+		assertThat(friends.get(0))
+				.hasFieldOrPropertyWithValue("id",user2.getId());
 
-		//проверяем, что ошибка была поймана
-		assertThrows(DuplicatedDataException.class,() -> userService.create(userDuplicateEmail));
+		//удаление из друзей
+		//если указать неверные id
+		assertThrows(Throwable.class,() -> friendshipDbStorage.removeFriend(123232,1321323));
+
+		//если указать правильный id
+		friendshipDbStorage.removeFriend(user1.getId(),user2.getId());
+
+		//проверка на корректное удаление из друзей
+		friends = new ArrayList<>(friendshipDbStorage.findListFriendsUser(user1.getId()));
+
+		assertEquals(0,friends.size());
 	}
 
-	//проверяем логин
+	//тестирование поиска общих друзей
 	@Test
-	void service_reacts_to_incorrect_and_correct_login_user() {
-		//когда не передан логин
-		User userEmptyLogin = new User();
-		userEmptyLogin.setBirthday(LocalDate.of(2020, 1, 1));
-		userEmptyLogin.setName("testname2");
-		userEmptyLogin.setEmail("test2@mail.com");
+	void testWorkCommonFriends() {
+		//создание пользователей для тестов
+		User user1 = new User();
+		user1.setEmail("testuser1@mail.ru");
+		user1.setBirthday(LocalDate.of(2000,5,1));
+		user1.setLogin("Login1");
+		user1.setName("Name 1");
 
-		//проверяем, что ошибка была поймана
-		assertThrows(ValidationException.class,() -> userService.create(userEmptyLogin));
+		userStorage.addUser(user1);
 
-		//когда логин содержит пробелы
-		User userWithSpaceLogin = new User();
-		userWithSpaceLogin.setLogin("test  login2   ");
-		userWithSpaceLogin.setBirthday(LocalDate.of(2020, 1, 1));
-		userWithSpaceLogin.setName("testname2");
-		userWithSpaceLogin.setEmail("test2@mail.com");
+		User user2 = new User();
+		user2.setEmail("testuser2@mail.ru");
+		user2.setBirthday(LocalDate.of(2000,5,1));
+		user2.setLogin("Login2");
+		user2.setName("Name 2");
+		userStorage.addUser(user2);
 
-		//проверяем, что ошибка была поймана
-		assertThrows(ValidationException.class,() -> userService.create(userWithSpaceLogin));
+		User user3 = new User();
+		user3.setEmail("testuser3@mail.ru");
+		user3.setBirthday(LocalDate.of(2000,5,1));
+		user3.setLogin("Login3");
+		user3.setName("Name 3");
+		userStorage.addUser(user3);
+
+		//добавление в друзья
+		friendshipDbStorage.addFriend(user1.getId(),user2.getId());
+		friendshipDbStorage.addFriend(user3.getId(),user2.getId());
+
+		//проверка на корректность вывода общих друзей
+		List<User> commonFriends = new ArrayList<>(friendshipDbStorage.findCommonFriends(user1.getId(),user3.getId()));
+
+		assertThat(commonFriends.get(0))
+				.hasFieldOrPropertyWithValue("id",user2.getId());
 	}
 
-	//проверяем имя
+	//тестирование работы популярных фильмо
 	@Test
-	void service_reacts_to_name_user() {
-		//когда имя пользователя передано
-		User userWithName = new User();
-		userWithName.setBirthday(LocalDate.of(2020, 1, 1));
-		userWithName.setLogin("testlogin");
-		userWithName.setName("testname");
-		userWithName.setEmail("test3@mail.com");
+	void testPopularFilm() {
+		//создание пользователей для тестов
+		User user1 = new User();
+		user1.setEmail("testuser1@mail.ru");
+		user1.setBirthday(LocalDate.of(2000,5,1));
+		user1.setLogin("Login1");
+		user1.setName("Name 1");
 
-		//проверяем, что ошибка не была поймана
-		assertDoesNotThrow(() -> {
-			User result = userService.create(userWithName);
-			assertEquals("testname",result.getName());
-		});
+		userStorage.addUser(user1);
 
-		//когда имя пользователя не передано
-		User userWithoutName = new User();
-		userWithoutName.setBirthday(LocalDate.of(2020, 1, 1));
-		userWithoutName.setLogin("testlogin");
-		userWithoutName.setEmail("test7@mail.com");
+		User user2 = new User();
+		user2.setEmail("testuser2@mail.ru");
+		user2.setBirthday(LocalDate.of(2000,5,1));
+		user2.setLogin("Login2");
+		user2.setName("Name 2");
+		userStorage.addUser(user2);
 
-		//проверяем, что ошибка не была поймана
-		assertDoesNotThrow(() -> {
-			User result = userService.create(userWithoutName);
-			assertEquals("testlogin",result.getName());
-		});
+		User user3 = new User();
+		user3.setEmail("testuser3@mail.ru");
+		user3.setBirthday(LocalDate.of(2000,5,1));
+		user3.setLogin("Login3");
+		user3.setName("Name 3");
+		userStorage.addUser(user3);
+
+		//создание фильмы для тестов
+		Film film1 = new Film();
+		film1.setName("Матрица");
+		film1.setDescription("Культовый киберпанк-боевик");
+		film1.setReleaseDate(LocalDate.of(1999, 3, 31));
+		film1.setDuration(136);
+		film1.setRating(ratingDbStorage.findById(1).get());
+
+		filmDbStorage.addFilm(film1);
+
+		Film film2 = new Film();
+		film2.setName("Ребекка");
+		film2.setDescription("Культовый киберпанк-боевик");
+		film2.setReleaseDate(LocalDate.of(1999, 3, 31));
+		film2.setDuration(136);
+		film2.setRating(ratingDbStorage.findById(4).get());
+
+		filmDbStorage.addFilm(film2);
+
+		Film film3  = new Film();
+		film3.setName("Лед");
+		film3.setDescription("Культовый киберпанк-боевик");
+		film3.setReleaseDate(LocalDate.of(1999, 3, 31));
+		film3.setDuration(136);
+		film3.setRating(ratingDbStorage.findById(4).get());
+
+		filmDbStorage.addFilm(film3);
+
+		//добавление лайков
+		likeFilmDbStorage.addLike(user1.getId(),film1.getId());
+		likeFilmDbStorage.addLike(user2.getId(),film1.getId());
+
+		likeFilmDbStorage.addLike(user1.getId(),film3.getId());
+
+		likeFilmDbStorage.addLike(user2.getId(),film2.getId());
+		likeFilmDbStorage.addLike(user1.getId(),film2.getId());
+		likeFilmDbStorage.addLike(user3.getId(),film2.getId());
+
+		//проверка корректности вывода данных при получении популярных фильмов
+		List<PopularFilmDto> popularFilmDtos = new ArrayList<>(popularFilmDbStorage.findPopularFilm(3));
+
+		assertThat(popularFilmDtos.get(0))
+				.hasFieldOrPropertyWithValue("id",film2.getId());
+		assertThat(popularFilmDtos.get(1))
+				.hasFieldOrPropertyWithValue("id",film1.getId());
+		assertThat(popularFilmDtos.get(2))
+				.hasFieldOrPropertyWithValue("id",film3.getId());
+
+		assertEquals(3,popularFilmDtos.size());
 	}
 
-	//проверяем дату рождения пользователя
+	//тестирование работы жанров
 	@Test
-	void service_reacts_to_correct_incorrect_birthday_user() {
-		//когда дата рождения намного раньше будущего
-		User userCorrectBirthday = new User();
-		userCorrectBirthday.setBirthday(LocalDate.of(2020, 1, 1));
-		userCorrectBirthday.setLogin("testlogin");
-		userCorrectBirthday.setName("testname");
-		userCorrectBirthday.setEmail("test56@mail.com");
+	void testWorkGenre() {
+		//проверка на правильность вывода всего списка жанров
+		Collection<Genre> genres = genreDbStorage.findAll();
 
-		//проверяем, что ошибка не была поймана
-		assertDoesNotThrow(() -> {
-			User result = userService.create(userCorrectBirthday);
-			assertEquals(LocalDate.of(2020, 1, 1),result.getBirthday());
-		});
+		assertEquals(6,genres.size());
 
-		//когда день рождения на один день раньше будущего
-		User userCorrectBirthdayOneBefore = new User();
-		userCorrectBirthdayOneBefore.setBirthday(LocalDate.now().minusDays(1));
-		userCorrectBirthdayOneBefore.setLogin("testlogin");
-		userCorrectBirthdayOneBefore.setName("testname");
-		userCorrectBirthdayOneBefore.setEmail("test4545@mail.com");
+		//проверка на неправильный id
+		Optional<Genre> genreNotFound = genreDbStorage.findById(9);
 
-		//проверяем, что ошибка не была поймана
-		assertDoesNotThrow(() -> {
-			User result = userService.create(userCorrectBirthdayOneBefore);
-			assertEquals(LocalDate.now().minusDays(1),result.getBirthday());
-		});
+		assertThrows(Throwable.class, genreNotFound::get);
 
-		//когда день рождения в текущем дне
-		//когда день рождения на один день раньше будущего
-		User userCorrectBirthdayNow = new User();
-		userCorrectBirthdayNow.setBirthday(LocalDate.now());
-		userCorrectBirthdayNow.setLogin("testlogin");
-		userCorrectBirthdayNow.setName("testname");
-		userCorrectBirthdayNow.setEmail("test454@mail.com");
+		//проверка на правильный id
+		Optional<Genre> genre = genreDbStorage.findById(4);
 
-		//проверяем, что ошибка не была поймана
-		assertDoesNotThrow(() -> {
-			User result = userService.create(userCorrectBirthdayNow);
-			assertEquals(LocalDate.now(),result.getBirthday());
-		});
+		assertThat(genre)
+				.isPresent()
+				.hasValueSatisfying(g -> {
+						assertThat(g).hasFieldOrPropertyWithValue("id", 4L);
+						assertThat(g).hasFieldOrPropertyWithValue("name", "Триллер");
+					}
+				);
 
-		//когда на один день позде будующего
-		User userCorrectBirthdayOneAfter = new User();
-		userCorrectBirthdayOneAfter.setBirthday(LocalDate.now().plusDays(1));
-		userCorrectBirthdayOneAfter.setLogin("testlogin");
-		userCorrectBirthdayOneAfter.setName("testname");
-		userCorrectBirthdayOneAfter.setEmail("test55456@mail.com");
+		//создание фильма для теста
+		Collection<Genre> genresFilm = new ArrayList<>();
+		genresFilm.add(genreDbStorage.findById(4).get());
+		genresFilm.add(genreDbStorage.findById(1).get());
 
-		//проверяем, что ошибка была поймана
-		assertThrows(ValidationException.class,() -> userService.create(userCorrectBirthdayOneAfter));
+		Film film = new Film();
+		film.setName("Лед");
+		film.setDescription("Культовый киберпанк-боевик");
+		film.setReleaseDate(LocalDate.of(1999, 3, 31));
+		film.setDuration(136);
+		film.setRating(ratingDbStorage.findById(4).get());
+		film.setGenres(genresFilm);
+
+		filmDbStorage.addFilm(film);
+		film.getGenres()
+			.forEach(g -> genreDbStorage.addGenreFilm(film.getId(), g.getId()));
+
+		//проверерка на соответствие жанров после создания
+		List<Genre> genresFilmDb = new ArrayList<>(genreDbStorage.findGenreFilm(film.getId()));
+
+		assertThat(genresFilmDb.get(0))
+				.hasFieldOrPropertyWithValue("id",1L);
+		assertThat(genresFilmDb.get(1))
+				.hasFieldOrPropertyWithValue("id",4L);
+
+		//проверка удаления жанров целиком
+		genreDbStorage.removeGenresFilm(film.getId());
+
+		List<Genre> genresFilmDbRem = new ArrayList<>(genreDbStorage.findGenreFilm(film.getId()));
+
+		assertEquals(0,genresFilmDbRem.size());
+
 	}
 }

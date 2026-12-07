@@ -1,13 +1,19 @@
 package ru.yandex.practicum.filmorate.service;
 
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
+import ru.yandex.practicum.filmorate.dto.UpdateUserRequest;
+import ru.yandex.practicum.filmorate.dto.UserAddedDBDto;
+import ru.yandex.practicum.filmorate.dto.UserRequest;
+import ru.yandex.practicum.filmorate.dto.UserResponse;
 import ru.yandex.practicum.filmorate.exception.DuplicatedDataException;
 import ru.yandex.practicum.filmorate.exception.NotFoundException;
 import ru.yandex.practicum.filmorate.exception.ValidationException;
+import ru.yandex.practicum.filmorate.mapper.UserMapper;
 import ru.yandex.practicum.filmorate.model.User;
 import ru.yandex.practicum.filmorate.storage.UserStorage;
+import ru.yandex.practicum.filmorate.storage.dal.FriendshipDbStorage;
 
 import java.time.LocalDate;
 import java.util.Collection;
@@ -15,6 +21,7 @@ import java.util.Optional;
 
 /*данный класс описывает бизнес-логику:
     1. Добавление пользователя в друзья (добавление у одного, добавляется другому)
+        Изменение ФП12. дружба работает в одностороннем порядке
     2. Удаление пользователя из друзей
     3. Вывод списка общих друзей
     4. Добавить пользователя
@@ -29,193 +36,118 @@ public class UserService {
     //хранилище данных о пользователях и основая работа с ним
     private final UserStorage userStorage;
 
-    @Autowired
-    public UserService(UserStorage userStorage) {
+    //хранилище данных о дружбе пользователей и основная работа с ним
+    private final FriendshipDbStorage friendshipStorage;
+
+    public UserService(@Qualifier("userDbStorage") UserStorage userStorage, FriendshipDbStorage friendshipStorage) {
         this.userStorage = userStorage;
+        this.friendshipStorage = friendshipStorage;
     }
 
     //получаем список все пользователей
-    public Collection<User> findAll() {
+    public Collection<UserResponse> findAll() {
         log.info("Получение всех пользователей.  Всего: {}", userStorage.sizeUser());
-        return userStorage.findAll();
+        return userStorage.findAll().stream()
+                .map(UserMapper::mapToUserResponse)
+                .toList();
     }
 
     //создаем нового пользователя
-    public User create(User user) {
-        //проверяем пустой ли email
-        if (user.getEmail() == null || user.getEmail().isBlank()) {
-            log.warn("Отклонён запрос на создание пользователя: email пустой");
-            throw new ValidationException("Email пустой");
-        }
+    public UserAddedDBDto create(UserRequest userRequest) {
 
-        //проверяем, чтобы почта содержала символ "@"
-        if (!user.getEmail().contains("@")) {
-            log.warn("Отклонён запрос на создание пользователя: некорретный email");
-            throw new ValidationException("Email некорректный");
-        }
-
-        //проверяем, что логин не пустой
-        if (user.getLogin() == null || user.getLogin().isBlank()) {
-            log.warn("Отклонён запрос на создание пользователя: логин пустой");
-            throw new ValidationException("логин пустой");
+        //проверяем, чтобы не было повторяющих email
+        Optional<User> alreadyExistUser = userStorage.findByEmail(userRequest.getEmail());
+        if (alreadyExistUser.isPresent()) {
+            throw new DuplicatedDataException("данный имейл уже используется (пользователь)");
         }
 
         //проверяем, чтобы логин не содержал пробелом
-        if (user.getLogin().contains(" ")) {
-            log.warn("Отклонён запрос на создание пользователя: логин содержит пробелы");
-            throw new ValidationException("Логин не может содержать пробел");
+        if (userRequest.getLogin().contains(" ")) {
+            throw new ValidationException("логин не может содержать пробел (пользователь)");
         }
 
         //проверяем, что день рождение не в будующем
-        if (user.getBirthday() == null) {
-            log.warn("Отклонён запрос на создание пользователя: день рождение не передан");
-            throw new ValidationException("Не было передано день рождение");
+        if (userRequest.getBirthday().isAfter(LocalDate.now())) {
+            throw new ValidationException("день рождение не может быть в будующем (пользователь)");
         }
 
-        //проверяем, что день рождение не в будующем
-        if (user.getBirthday().isAfter(LocalDate.now())) {
-            log.warn("Отклонён запрос на создание пользователя: день рождение указан в будующем");
-            throw new ValidationException("День рождение не может быть в будующем");
-        }
+        User user = UserMapper.mapToUser(userRequest);
 
-        User result = userStorage.addUser(user);
+        user = userStorage.addUser(user);
 
-        log.info("Создан пользовать с id={}",result.getId());
-        return result;
+        log.info("Создан пользовать с id = {}",user.getId());
+        return UserMapper.mapToCreatedUser(user);
     }
 
     //обновляем пользователя
-    public User update(User user) {
-        if (user.getId() == null) {
-            log.warn("Отклонён запрос на обновление пользователя: не указан id пользователя");
-            throw new ValidationException("Id должен быть указан");
+    public UserResponse update(UpdateUserRequest newUser) {
+        if (newUser.hasEmail()) {
+            Optional<User> alreadyExistUser = userStorage.findByEmail(newUser.getEmail());
+            if (alreadyExistUser.isPresent()) throw new DuplicatedDataException("Данный имейл уже используется");
         }
 
-        if (userStorage.containsUser(user.getId())) {
-            //если пользователь хочет поменять почту
-            if (user.getEmail() != null && !user.getEmail().isBlank()) {
-                //проверям корректная ли почта
-                if (!user.getEmail().contains("@")) {
-                    log.warn("Отклонён запрос на обновление пользователя: email некорректный формат");
-                    throw new ValidationException("Неправильно указан адресс электронной почты");
-                }
-            }
+        User oldUser = userStorage.findByIdUser(newUser.getId())
+                .map(user -> UserMapper.updateUserFields(user, newUser))
+                .orElseThrow(() -> new NotFoundException("Пользователь с таким id не найден"));
+        oldUser = userStorage.updateUser(oldUser);
 
-            //если пользователь хочет поменять логин
-            if (user.getLogin() != null && !user.getLogin().isBlank()) {
-                if (user.getLogin().contains(" ")) {
-                    log.warn("Отклонён запрос на обновление пользователя: логин содержит пробелы");
-                    throw new ValidationException("Логин не может содержать пробел");
-                }
-            }
+        log.info("Обновлен пользовать с id = {}",oldUser.getId());
 
-            //если пользователь хочет поменять почту
-            if (user.getBirthday() != null) {
-                if (user.getBirthday().isAfter(LocalDate.now())) {
-                    log.warn("Отклонён запрос на обновление пользователя: день рождение указан в будующем");
-                    throw new ValidationException("День рождение не может быть в будующем");
-                }
-            }
-
-            User result = userStorage.updateUser(user);
-
-            log.info("Обновлен пользовать с id={}",result.getId());
-            return result;
-        }
-
-        log.warn("Отклонён запрос на обновление пользователя: пользователь с id={} не найден",user.getId());
-        throw new NotFoundException("Пользователь с id=" + user.getId() + " не найден");
+        return UserMapper.mapToUserResponse(oldUser);
     }
 
     //метод добавляет пользователя в друзья
-    public User addFriends(long id, long idFriends) {
+    public void addFriends(long id, long idFriends) {
         //проверяем, что не указаны два одинаковый id
         if (id == idFriends) {
             log.warn("Отклонён запрос на добавления в друзья: указан один id");
-            throw new DuplicatedDataException("Указаны для одинаковы id");
-        }
-
-        Optional<User> user = userStorage.findByIdUser(id);
-        Optional<User> userFriends = userStorage.findByIdUser(idFriends);
-
-        //проверка, что такие пользователи существуют
-        if (user.isEmpty()) {
-            log.warn("Отклонён запрос на добавления в друзья: пользователь с id={} не найден",id);
-            throw new NotFoundException("Пользователь с id=" + id + " не найден");
-        }
-        if (userFriends.isEmpty()) {
-            log.warn("Отклонён запрос на добавления в друзья: пользователь с id={} не найден",idFriends);
-            throw new NotFoundException("Пользователь с id=" + idFriends + " не найден");
+            throw new DuplicatedDataException("указано два одинаковых id");
         }
 
         //добавляем пользователей в друзья
-        userStorage.addFriend(user.get(), userFriends.get());
         log.info("Пользователь с id={} добавлен в друзья пользователю с id={}",id,idFriends);
-        return user.get();
+        friendshipStorage.addFriend(id, idFriends);
     }
 
     //метод удаляет пользователя из друзей
-    public User removeFriends(long id, long idFriends) {
+    public void removeFriends(long id, long idFriends) {
         //проверяем, что не указаны два одинаковый id
         if (id == idFriends) {
             throw new DuplicatedDataException("Указаны для одинаковы id");
         }
 
-        Optional<User> user = userStorage.findByIdUser(id);
-        Optional<User> userFriends = userStorage.findByIdUser(idFriends);
-
-        //проверка, что такие пользователи существуют
-        if (user.isEmpty()) {
-            log.warn("Отклонён запрос на удаление из друзей: пользователь с id={} не найден",id);
-            throw new NotFoundException("Пользователь с id=" + id + " не найден");
-        }
-        if (userFriends.isEmpty()) {
-            log.warn("Отклонён запрос на удаление из друзей: пользователь с id={} не найден",idFriends);
-            throw new NotFoundException("Пользователь с id=" + idFriends + " не найден");
-        }
-
         //удаляем из друзей
-        userStorage.removeFriend(user.get(), userFriends.get());
+        friendshipStorage.removeFriend(id,idFriends);
 
-        log.info("Пользователь с id={} удален из друзьей пользователя с id={}",id,userFriends);
-        return user.get();
+        log.info("Пользователь с id={} удален из друзьей пользователя с id={}",id,idFriends);
     }
 
     //метод выводит список друзей пользователя
-    public Collection<User> findFriedsUser(long id) {
+    public Collection<UserResponse> findFriedsUser(long id) {
+        log.info("Вывод друзей пользователя");
         Optional<User> user = userStorage.findByIdUser(id);
 
-        //проверка, что такие пользователь существует
         if (user.isEmpty()) {
-            log.warn("Отклонён запрос на получение списка друзей: пользователь с id={} не найден",id);
-            throw new NotFoundException("Пользователь с id=" + id + " не найден");
+            throw new NotFoundException("пользователь не на найден");
         }
 
-        log.info("Вывод друзей пользователя");
-        return userStorage.findListFriendsUser(user.get());
+        log.info("Получение списка друзей пользоватедя с id = {}",id);
+
+        return friendshipStorage.findListFriendsUser(id).stream()
+                .map(UserMapper::mapToUserResponse)
+                .toList();
     }
 
     //метод выводит общих друзей пользователя
-    public Collection<User> findCommonFriends(long id, long otherId) {
+    public Collection<UserResponse> findCommonFriends(long id, long idOther) {
         //проверяем, что не указаны два одинаковый id
-        if (id == otherId) {
+        if (id == idOther) {
             throw new DuplicatedDataException("Указаны для одинаковы id");
         }
 
-        Optional<User> user = userStorage.findByIdUser(id);
-        Optional<User> userOther = userStorage.findByIdUser(otherId);
-
-        //проверка, что такие пользователи существуют
-        if (user.isEmpty()) {
-            log.warn("Отклонён запрос на получение списка общих друзей: пользователь с id={} не найден",id);
-            throw new NotFoundException("Пользователь с id=" + id + " не найден");
-        }
-        if (userOther.isEmpty()) {
-            log.warn("Отклонён запрос на получение списка общих друзей: пользователь с id={} не найден",otherId);
-            throw new NotFoundException("Пользователь с id=" + otherId + " не найден");
-        }
-
-        log.info("Вывод общих друзей с пользователем");
-        return userStorage.findCommonFriends(user.get(), userOther.get());
+        log.info("Вывод общих друзей с пользователем id = {} и пользователем id = {}",id,idOther);
+        return friendshipStorage.findCommonFriends(id, idOther).stream()
+                .map(UserMapper::mapToUserResponse)
+                .toList();
     }
 }

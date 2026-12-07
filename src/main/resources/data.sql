@@ -1,0 +1,49 @@
+INSERT INTO rating (name)
+SELECT 'G' FROM DUAL
+WHERE NOT EXISTS (SELECT 1 FROM rating WHERE name = 'G');
+
+INSERT INTO rating (name)
+SELECT 'PG' FROM DUAL
+WHERE NOT EXISTS (SELECT 1 FROM rating WHERE name = 'PG');
+
+INSERT INTO rating (name)
+SELECT 'PG-13' FROM DUAL
+WHERE NOT EXISTS (SELECT 1 FROM rating WHERE name = 'PG-13');
+
+INSERT INTO rating (name)
+SELECT 'R' FROM DUAL
+WHERE NOT EXISTS (SELECT 1 FROM rating WHERE name = 'R');
+
+INSERT INTO rating (name)
+SELECT 'NC-17' FROM DUAL
+WHERE NOT EXISTS (SELECT 1 FROM rating WHERE name = 'NC-17');
+
+INSERT INTO genre (name)
+SELECT 'Комедия'
+FROM SYSTEM_RANGE(1,1)
+WHERE NOT EXISTS (SELECT 1 FROM genre WHERE name = 'Комедия');
+
+INSERT INTO genre (name)
+SELECT 'Драма'
+FROM SYSTEM_RANGE(1,1)
+WHERE NOT EXISTS (SELECT 1 FROM genre WHERE name = 'Драма');
+
+INSERT INTO genre (name)
+SELECT 'Мультфильм'
+FROM SYSTEM_RANGE(1,1)
+WHERE NOT EXISTS (SELECT 1 FROM genre WHERE name = 'Мультфильм');
+
+INSERT INTO genre (name)
+SELECT 'Триллер'
+FROM SYSTEM_RANGE(1,1)
+WHERE NOT EXISTS (SELECT 1 FROM genre WHERE name = 'Триллер');
+
+INSERT INTO genre (name)
+SELECT 'Документальный'
+FROM SYSTEM_RANGE(1,1)
+WHERE NOT EXISTS (SELECT 1 FROM genre WHERE name = 'Документальный');
+
+INSERT INTO genre (name)
+SELECT 'Боевик'
+FROM SYSTEM_RANGE(1,1)
+WHERE NOT EXISTS (SELECT 1 FROM genre WHERE name = 'Боевик');
