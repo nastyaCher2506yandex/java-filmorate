@@ -11,22 +11,18 @@ import java.util.*;
 @Component
 public class InMemoryUserStorage implements UserStorage {
 
-    //хранилище для всех пользователей
     private final Map<Long, User> users = new HashMap<>();
 
-    //переопределения метода, который возращает количество пользователей
     @Override
     public int sizeUser() {
         return users.size();
     }
 
-    //переопределения метода, который возращает всех пользователей
     @Override
     public Collection<User> findAll() {
         return users.values();
     }
 
-    //переопределение метода на создание пользователя
     @Override
     public User addUser(User user) {
         //проверяем, что пользователей с такой почтой нет
@@ -78,58 +74,17 @@ public class InMemoryUserStorage implements UserStorage {
         return oldUser;
     }
 
+    @Override
+    public Optional<User> findByEmail(String email) {
+        return users.values().stream()
+                .filter(user -> user.getEmail().equals(email))
+                .findFirst();
+    }
+
     //переопределение метода, который возращает пользователя по id
     @Override
     public Optional<User> findByIdUser(long userId) {
         return Optional.ofNullable(users.get(userId));
-    }
-
-    @Override
-    public void addFriend(User user, User userFriend) {
-        Set<Long> userListFriends = user.getFriends();
-        Set<Long> userFriendListFriends = userFriend.getFriends();
-
-        userListFriends.add(userFriend.getId());
-        userFriendListFriends.add(user.getId());
-    }
-
-    @Override
-    public void removeFriend(User user, User userFriend) {
-        Set<Long> userListFriends = user.getFriends();
-        Set<Long> userFriendListFriends = userFriend.getFriends();
-
-        userListFriends.remove(userFriend.getId());
-        userFriendListFriends.remove(user.getId());
-    }
-
-    @Override
-    public Collection<User> findListFriendsUser(User user) {
-        return findUserByList(user.getFriends());
-    }
-
-    @Override
-    public boolean containsUser(long id) {
-        return users.containsKey(id);
-    }
-
-    @Override
-    public Collection<User> findCommonFriends(User user, User otherUser) {
-        Collection<Long> commonFriendById = findCommon(user, otherUser);
-
-        return findUserByList(commonFriendById);
-    }
-
-    //возращает
-    public Collection<User> findUserByList(Collection<Long> list) {
-        return users.values().stream()
-                .filter(user -> list.contains(user.getId()))
-                .toList();
-    }
-
-    public Collection<Long> findCommon(User user, User otherUser) {
-        return user.getFriends().stream()
-                .filter(friend -> otherUser.getFriends().contains(friend))
-                .toList();
     }
 
     //всмопогательный метод, который возращает следующий id для пользователя

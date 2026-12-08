@@ -3,7 +3,6 @@ package ru.yandex.practicum.filmorate.storage;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import ru.yandex.practicum.filmorate.model.Film;
-import ru.yandex.practicum.filmorate.model.User;
 
 import java.util.*;
 
@@ -13,9 +12,6 @@ public class InMemoryFilmStorage implements FilmStorage {
 
     //таблица данных всех фильмов
     private final Map<Long, Film> films = new HashMap<>();
-
-    //для сортировки фильмов по популярности
-    private final Comparator<Film> filmLikesComparator = Comparator.comparingInt(film -> film.getLikes().size());
 
     //получение списка всех фильмов
     @Override
@@ -62,38 +58,8 @@ public class InMemoryFilmStorage implements FilmStorage {
     }
 
     @Override
-    public boolean containsFilm(long id) {
-        return films.containsKey(id);
-    }
-
-    @Override
     public Optional<Film> findByIdFilm(long filmId) {
         return Optional.ofNullable(films.get(filmId));
-    }
-
-    @Override
-    public void addLike(Film film, User user) {
-        film.getLikes().add(user.getId());
-    }
-
-    @Override
-    public Film removeLike(Film film, User user) {
-        film.getLikes().remove(user.getId());
-
-        return film;
-    }
-
-    @Override
-    public int countLikesFilm(long id) {
-        return films.get(id).getLikes().size();
-    }
-
-    @Override
-    public Collection<Film> findPopularFilm(int size) {
-        return films.values().stream()
-                .sorted(filmLikesComparator.reversed())
-                .limit(size)
-                .toList();
     }
 
     private long getNextId() {

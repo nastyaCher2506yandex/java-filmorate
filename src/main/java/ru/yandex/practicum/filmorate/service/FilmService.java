@@ -2,17 +2,21 @@ package ru.yandex.practicum.filmorate.service;
 
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
+import ru.yandex.practicum.filmorate.dto.*;
 import ru.yandex.practicum.filmorate.exception.NotFoundException;
 import ru.yandex.practicum.filmorate.exception.ValidationException;
+import ru.yandex.practicum.filmorate.mapper.FilmMapper;
 import ru.yandex.practicum.filmorate.model.Film;
+import ru.yandex.practicum.filmorate.model.Genre;
+import ru.yandex.practicum.filmorate.model.Rating;
 import ru.yandex.practicum.filmorate.model.User;
-import ru.yandex.practicum.filmorate.storage.FilmStorage;
-import ru.yandex.practicum.filmorate.storage.UserStorage;
+import ru.yandex.practicum.filmorate.storage.*;
 
 import java.time.LocalDate;
-import java.util.Collection;
-import java.util.Optional;
+import java.util.*;
+
 
 /*данный класс описывает бизнес-логику:
     1. Поставить лайк на фильм (1 пользователь - 1 лайк)
@@ -34,155 +38,193 @@ public class FilmService {
     //используется для работы с лайками
     private final UserStorage userStorage;
 
+    //хранилище жанров
+    private final GenreStorage genreStorage;
+
+    //хранилище рейтингов фильма
+    private final RatingStorage ratingStorage;
+
+    //хранилище популярных фильмов
+    private final PopularFilmStorage popularFilmDbStorage;
+
+    //хранилище лайков фильмов
+    private final LikeFilmStorage likeFilmStorage;
+
     @Autowired
-    public FilmService(FilmStorage filmStorage, UserStorage userStorage) {
+    public FilmService(@Qualifier("filmDbStorage") FilmStorage filmStorage, @Qualifier("userDbStorage") UserStorage userStorage,
+                       GenreStorage genreStorage, RatingStorage ratingStorage,
+                       PopularFilmStorage popularFilmDbStorage, LikeFilmStorage likeFilmStorage) {
         this.userStorage = userStorage;
         this.filmStorage = filmStorage;
+        this.genreStorage = genreStorage;
+        this.ratingStorage = ratingStorage;
+        this.popularFilmDbStorage = popularFilmDbStorage;
+        this.likeFilmStorage = likeFilmStorage;
     }
 
     //получение списка всех фильмов
-    public Collection<Film> findAll() {
+    public Collection<FilmResponse> findAll() {
         log.info("Получение всех фильмов.  Всего: {}", filmStorage.sizeFilms());
-        return filmStorage.findAll();
+        return filmStorage.findAll().stream()
+                .map(FilmMapper::mapToFilmResponse)
+                .toList();
+    }
+
+    public FilmResponse findById(long id) {
+        Optional<Film> film = filmStorage.findByIdFilm(id);
+
+        if (film.isEmpty()) throw new NotFoundException("фильм c id = " + id + " не найден");
+
+        log.info("Получен фильм с id = {}", id);
+        return FilmMapper.mapToFilmResponse(film.get());
     }
 
     //добавление нового фильма
-    public Film create(Film film) {
-        if (film.getName() == null || film.getName().isBlank()) {
-            log.warn("Отклонён запрос на создание фильма: название пустое");
-            throw new ValidationException("Название фильма не должно быть пустым");
+    public FilmResponse create(FilmRequest filmRequest) {
+
+        if (filmRequest.getDescription() == null || filmRequest.getDescription().isBlank()) {
+            filmRequest.setDescription("");
         }
 
-        if (film.getDescription() == null || film.getDescription().isBlank()) {
-            film.setDescription("");
+        if (filmRequest.getReleaseDate().isBefore(LocalDate.of(1895,12,28))) {
+            throw new ValidationException("дата релиза позже 28 декабря 1895 года (фильм)");
         }
 
-        if (film.getDescription().length() > 200) {
-            log.warn("Отклонён запрос на создание фильма: превышена максимальная длина описания фильма (200 символов)");
-            throw new ValidationException("Превышена максимальная длина описания фильма (200 символов)");
-        }
+        Film film = FilmMapper.mapToFilm(filmRequest);
 
-        if (film.getReleaseDate() == null) {
-            log.warn("Отклонён запрос на создание фильма: не указана дата релиза");
-            throw new ValidationException("Не указана дата релиза");
-        }
+        film.setRating(findRating(film.getRating().getId()));
+        film.setGenres(fillGenres(film.getGenres()));
 
-        if (film.getReleaseDate().isBefore(LocalDate.of(1895,12,28))) {
-            log.warn("Отклонён запрос на создание фильма: дата реализации фильма раньше 28 декабря 1895 года");
-            throw new ValidationException("Фильм не должен быть раньше 28 декабря 1895 года");
-        }
+        film = filmStorage.addFilm(film);
+        addGenreFilm(film.getGenres(),film.getId());
 
-        if (film.getDuration() == null) {
-            log.warn("Отклонён запрос на создание фильма: не указана продолжительность фильмов");
-            throw new ValidationException("Не указана продолжительность фильма");
-        }
-
-        if (film.getDuration() <= 0) {
-            log.warn("Отклонён запрос на создание фильма: продолжительность фильма не положительное число");
-            throw new ValidationException("Продолжительность фильма должна быть положительным числом");
-        }
-
-        Film result = filmStorage.addFilm(film);
-
-        log.info("Создан фильм с id={}",result.getId());
-        return result;
+        log.info("Создан фильм с id={}",film.getId());
+        return FilmMapper.mapToFilmResponse(film);
     }
 
-    public Film update(Film newFilm) {
-        //проверка, что id фильма, который хотят обновить, был указан
-        if (newFilm.getId() == null) {
-            log.warn("Отклонён запрос на обновление фильма: не указан id фильма");
-            throw new ValidationException("Id должен быть указан");
-        }
+    public FilmResponse update(UpdateFilmRequest newFilm) {
+        Film oldFilm = filmStorage.findByIdFilm(newFilm.getId())
+                .map(film -> FilmMapper.updateFilmsFields(film,newFilm))
+                .orElseThrow(() -> new NotFoundException("фильм с таким id не найден"));
 
-        //проверяем, есть ли фильм с таким id
-        if (filmStorage.containsFilm(newFilm.getId())) {
-            //проверяем, если хотят изменить описание, чтобы оно соответствовало всем требованиям
-            if (newFilm.getDescription() != null && !newFilm.getDescription().isBlank()) {
-                if (newFilm.getDescription().length() > 200) {
-                    log.warn("Отклонён запрос на обновление фильма: превышена максимальная длина описания фильма (200 символов)");
-                    throw new ValidationException("Превышена максимальная длина описания фильма (200 символов)");
-                }
-            }
+        oldFilm = filmStorage.updateFilm(oldFilm);
+        if (newFilm.hasGenres()) updateGenreFilm(oldFilm.getGenres(),oldFilm.getId());
 
-            //проверяем, если хотят обновить данные о дате резила, чтобы оно соответствовало требованиями
-            if (newFilm.getReleaseDate() != null) {
-                if (newFilm.getReleaseDate().isBefore(LocalDate.of(1895, 12, 28))) {
-                    log.warn("Отклонён запрос на обновление фильма: дата реализации фильма раньше 28 декабря 1895 года");
-                    throw new ValidationException("Фильм не должен быть раньше 28 декабря 1895 года");
-                }
-            }
+        log.info("Обновление данные фильма с id={}",oldFilm.getId());
+        return FilmMapper.mapToFilmResponse(oldFilm);
+    }
 
-            //проверяем, если хотят обновить данные о продолжительности фильма, чтобы оно соответствовало требованиями
-            if (newFilm.getDuration() != null) {
-                if (newFilm.getDuration() <= 0) {
-                    log.warn("Отклонён запрос на обновление фильма: продолжительность фильма не положительное число");
-                    throw new ValidationException("Продолжительность фильма должна быть положительным числом");
-                }
-            }
+    public void updateGenreFilm(Collection<Genre> newGenres, long idFilm) {
+        genreStorage.removeGenresFilm(idFilm);
 
-            Film result = filmStorage.updateFilm(newFilm);
-            log.info("Обновлен фильм с id={}",result.getId());
+        addGenreFilm(newGenres,idFilm);
+    }
 
-            return result;
-        }
-
-        log.warn("Отклонён запрос на обновление фильма: фильма с id={} не найден",newFilm.getId());
-        throw new NotFoundException("Фильм с id=" + newFilm.getId() + " не найден");
+    public void addGenreFilm(Collection<Genre> genres, long idFilm) {
+        genres.forEach(genre -> genreStorage.addGenreFilm(idFilm,genre.getId()));
     }
 
     //добавление лайка
-    public Film addLike(long id, long idUser) {
+    public LikeFilmsDto addLike(long id, long idUser) {
         //получаем фильм и пользователя
         Optional<Film> film = filmStorage.findByIdFilm(id);
         Optional<User> user = userStorage.findByIdUser(idUser);
 
         //проверяем есть ли фильм и пользователь
         if (film.isEmpty()) {
-            log.warn("Отклонён запрос на добавления лайка: фильма с id={} не найден",id);
             throw new NotFoundException("Фильм с id=" + id + " не найден");
         }
 
         if (user.isEmpty()) {
-            log.warn("Отклонён запрос на добавления лайка: пользователь с id={} не найден",idUser);
             throw new NotFoundException("Пользователь с id=" + idUser + " не найден");
         }
 
         log.info("Пользователь с id={} добавил лайк фильму с id={}", idUser, id);
-        filmStorage.addLike(film.get(),user.get());
-        return film.get();
+        return likeFilmStorage.addLike(user.get().getId(),film.get().getId());
     }
 
     //удаление лайка
-    public Film removeLike(long id, long idUser) {
+    public void removeLike(long id, long idUser) {
         //получаем фильм и пользователя
         Optional<Film> film = filmStorage.findByIdFilm(id);
         Optional<User> user = userStorage.findByIdUser(idUser);
 
         if (film.isEmpty()) {
-            log.warn("Отклонён запрос на удаление лайка: фильма с id={} не найден",id);
             throw new NotFoundException("Фильм с id=" + id + " не найден");
         }
 
         if (user.isEmpty()) {
-            log.warn("Отклонён запрос на удаление лайка: пользователь с id={} не найден",idUser);
             throw new NotFoundException("Пользователь с id=" + idUser + " не найден");
         }
 
         log.info("Пользователь с id={} удалил лайк у фильма с id={}", idUser, id);
-        return filmStorage.removeLike(film.get(), user.get());
+
+        likeFilmStorage.removeLike(user.get().getId(), film.get().getId());
     }
 
     //вывод популярных фильмов (размер списка size)
-    public Collection<Film> findPopularFilm(int size) {
+    public Collection<PopularFilmDto> findPopularFilm(int size) {
         if (size <= 0) {
-            log.warn("Отклонён запрос на получение популярных фильмов: размер должен быть больше 0");
             throw new ValidationException("Размер должен быть больше нуля");
         }
 
-        Collection<Film> result = filmStorage.findPopularFilm(size);
+        Collection<PopularFilmDto> result = popularFilmDbStorage.findPopularFilm(size);
 
         log.info("Было получено {} популярных фильмов по лайкам", result.size());
         return result;
+    }
+
+    public LikeFilmsDto findLikeFilm(long idFilm) {
+        Optional<LikeFilmsDto> likeFilmsDto = likeFilmStorage.findLikedFilm(idFilm);
+
+        if (likeFilmsDto.isEmpty()) throw new NotFoundException("данные не найдены");
+
+        log.info("Поиск лайков на фильм прошел успешно");
+        return likeFilmsDto.get();
+    }
+
+    public Collection<Rating> findAllRating() {
+        log.info("Получены все данные о рейтингах");
+        return ratingStorage.findAll();
+    }
+
+    public Rating findRating(long id) {
+        Optional<Rating> rating = ratingStorage.findById(id);
+
+        if (rating.isEmpty()) throw new NotFoundException("рейтинг не найден");
+
+        log.info("Получены все данные о рейтинге с id = " + id);
+
+        return rating.get();
+    }
+
+    public Collection<Genre> findAllGenre() {
+        log.info("Получены все данные о жанрах");
+
+        return genreStorage.findAll();
+    }
+
+    public Genre findGenre(long id) {
+        Optional<Genre> genre = genreStorage.findById(id);
+
+        if (genre.isEmpty()) throw new NotFoundException("рейтинг не найден");
+
+        log.info("Получены все данные о жанре с id = " + id);
+
+        return genre.get();
+    }
+
+    public Collection<Genre> fillGenres(Collection<Genre> genres) {
+        if (genres == null || genres.isEmpty()) return new ArrayList<>();
+
+        return new LinkedHashSet<>(genres).stream()
+                .map(genre -> {
+                    Optional<Genre> genreFilm = genreStorage.findById(genre.getId());
+
+                    if (genreFilm.isEmpty()) throw new NotFoundException("рейтинг не найден");
+
+                    return genreFilm.get();
+                })
+                .toList();
     }
 }

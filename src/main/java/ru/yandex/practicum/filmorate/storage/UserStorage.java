@@ -22,18 +22,6 @@ public interface UserStorage {
     //метод обновления данных о пользователе\
     public User updateUser(User user);
 
-    //метод добавления в друзья
-    public void addFriend(User user, User userFriend);
-
-    //метод удаления из друзей
-    public void removeFriend(User user, User userFriend);
-
-    //метод возращает список друзей
-    public Collection<User> findListFriendsUser(User user);
-
-    //метод возращает есть ли элемент в списке
-    public boolean containsUser(long id);
-
-    //метод возращает список общих друзей
-    public Collection<User> findCommonFriends(User user, User otherUser);
+    //метод для поиска пользователя по почте
+    public Optional<User> findByEmail(String email);
 }
