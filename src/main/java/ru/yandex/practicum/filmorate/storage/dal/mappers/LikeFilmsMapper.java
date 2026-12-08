@@ -1,52 +1,41 @@
 package ru.yandex.practicum.filmorate.storage.dal.mappers;
 
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Component;
 import ru.yandex.practicum.filmorate.dto.LikeFilmsDto;
 import ru.yandex.practicum.filmorate.dto.LikedUserDto;
-import ru.yandex.practicum.filmorate.exception.NotFoundException;
-import ru.yandex.practicum.filmorate.mapper.UserMapper;
-import ru.yandex.practicum.filmorate.model.Film;
-import ru.yandex.practicum.filmorate.storage.FilmStorage;
-import ru.yandex.practicum.filmorate.storage.UserStorage;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.util.Collection;
 import java.util.HashSet;
-import java.util.Optional;
+import java.util.Set;
 
 @Component
 public class LikeFilmsMapper implements RowMapper<LikeFilmsDto> {
-
-    private final FilmStorage filmStorage;
-    private final UserStorage userStorage;
-
-    public LikeFilmsMapper(@Qualifier("filmDbStorage") FilmStorage filmStorage, @Qualifier("userDbStorage") UserStorage userStorage) {
-        this.filmStorage = filmStorage;
-        this.userStorage = userStorage;
-    }
 
     @Override
     public LikeFilmsDto mapRow(ResultSet resultSet, int rowNum) throws SQLException {
         LikeFilmsDto likeFilmsDto = new LikeFilmsDto();
 
-        likeFilmsDto.setIdFilm(resultSet.getLong("id"));
+        likeFilmsDto.setIdFilm(resultSet.getLong("film_id"));
+        likeFilmsDto.setNameFilm(resultSet.getString("film_name"));
 
-        Collection<LikedUserDto> userLikedList = userStorage.findUserLikedFilm(likeFilmsDto.getIdFilm()).stream()
-                        .map(UserMapper::mapToUserLikedDto)
-                        .toList();
+        String idUsersStr = resultSet.getString("users_id");
+        String nameUsersStr = resultSet.getString("users_name");
 
+        Set<LikedUserDto> users = new HashSet<>();
 
-        likeFilmsDto.setLike(new HashSet<>(userLikedList));
+        if (! (idUsersStr == null || idUsersStr.isBlank()
+                || nameUsersStr == null || nameUsersStr.isBlank())) {
+            String[] idUsers = idUsersStr.split(", ");
+            String[] nameUsers = nameUsersStr.split(", ");
 
-        Optional<Film> film = filmStorage.findByIdFilm(likeFilmsDto.getIdFilm());
-        if (film.isEmpty()) throw new NotFoundException("фильм не найден");
+            for (int i = 0; i < idUsers.length; i++) {
+                users.add(new LikedUserDto(Long.parseLong(idUsers[i]),nameUsers[i]));
+            }
+        }
 
-        likeFilmsDto.setNameFilm(film.get().getName());
-
-
+        likeFilmsDto.setLike(users);
 
         return likeFilmsDto;
     }

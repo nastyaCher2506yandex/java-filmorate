@@ -24,6 +24,4 @@ public interface UserStorage {
 
     //метод для поиска пользователя по почте
     public Optional<User> findByEmail(String email);
-
-    public Collection<User> findUserLikedFilm(long idFilm);
 }

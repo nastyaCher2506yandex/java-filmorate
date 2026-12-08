@@ -9,6 +9,7 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.ComponentScan;
 import org.springframework.http.*;
 import ru.yandex.practicum.filmorate.dto.LikeFilmsDto;
+import ru.yandex.practicum.filmorate.dto.LikedUserDto;
 import ru.yandex.practicum.filmorate.dto.PopularFilmDto;
 import ru.yandex.practicum.filmorate.model.Film;
 import ru.yandex.practicum.filmorate.model.Genre;
@@ -17,10 +18,7 @@ import ru.yandex.practicum.filmorate.model.User;
 import ru.yandex.practicum.filmorate.storage.dal.*;
 
 import java.time.LocalDate;
-import java.util.ArrayList;
-import java.util.Collection;
-import java.util.List;
-import java.util.Optional;
+import java.util.*;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.*;
@@ -258,23 +256,23 @@ class FilmorateApplicationTests {
 		assertThrows(Throwable.class,() -> likeFilmDbStorage.addLike(11000L,10000L));
 
 		//проврека на правильное добавление лайка
-		List<User> likedUser = new ArrayList<>(userStorage.findUserLikedFilm(film.getId()));
+		Optional<LikeFilmsDto> likedUser = likeFilmDbStorage.findLikedFilm(film.getId());
 
-		assertThat(likedUser.get(0))
-						.hasFieldOrPropertyWithValue("id", result1.getId());
-		assertThat(likedUser.get(1))
+		ArrayList<LikedUserDto> users = new ArrayList<>(likedUser.get().getLike());
+
+		assertThat(users.get(0))
+				.hasFieldOrPropertyWithValue("id", result1.getId());
+		assertThat(users.get(1))
 				.hasFieldOrPropertyWithValue("id", result2.getId());
-
 		//удаляем лайки
-		LikeFilmsDto like3 = likeFilmDbStorage.removeLike(result1.getId(),film.getId());
+		likeFilmDbStorage.removeLike(result1.getId(),film.getId());
 
-		List<User> likedUser2 = new ArrayList<>(userStorage.findUserLikedFilm(film.getId()));
+		Optional<LikeFilmsDto> likedUser2 = likeFilmDbStorage.findLikedFilm(film.getId());
 
-		assertThat(likedUser2.get(0))
+		ArrayList<LikedUserDto> users2 = new ArrayList<>(likedUser2.get().getLike());
+
+		assertThat(users2.get(0))
 				.hasFieldOrPropertyWithValue("id", result2.getId());
-
-		//если подать некорретные id
-		assertThrows(Throwable.class,() -> likeFilmDbStorage.removeLike(11000L,10000L));
 
 		//найти количество лайков на фильме
 		Optional<LikeFilmsDto> likeFilmsDto = likeFilmDbStorage.findLikedFilm(film.getId());

@@ -13,8 +13,8 @@ CREATE TABLE IF NOT EXISTS friendship (
     -- Создание первичного ключа
     PRIMARY KEY (id_user_1, id_user_2),
     -- Внешние ключи
-    CONSTRAINT fk_friendship_user1 FOREIGN KEY (id_user_1) REFERENCES users (id),
-    CONSTRAINT fk_friendship_user2 FOREIGN KEY (id_user_2) REFERENCES users (id),
+    CONSTRAINT fk_friendship_user1 FOREIGN KEY (id_user_1) REFERENCES users (id) ON DELETE CASCADE,
+    CONSTRAINT fk_friendship_user2 FOREIGN KEY (id_user_2) REFERENCES users (id) ON DELETE CASCADE,
     -- Проверка статуса дружбы
     CONSTRAINT chk_friendship_status CHECK (status IN('неподтверждённая', 'подтверждённая'))
 );

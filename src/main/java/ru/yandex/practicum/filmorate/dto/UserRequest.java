@@ -1,8 +1,6 @@
 package ru.yandex.practicum.filmorate.dto;
 
-import jakarta.validation.constraints.Email;
-import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.*;
 import lombok.Data;
 
 import java.time.LocalDate;
@@ -18,9 +16,11 @@ public class UserRequest {
 
     @NotNull(message = "не указан логин (пользователь)")
     @NotBlank(message = "не указан логин (пользователь)")
+    @Pattern(regexp = "^\\S+$", message = "Текст не должен содержать пробельные символы")
     private String login;
     private String name;
 
+    @PastOrPresent(message = "день рождение не может быть в будующем (пользователь)")
     @NotNull(message = "не указана дата рождения (пользователь)")
     private LocalDate birthday;
 }

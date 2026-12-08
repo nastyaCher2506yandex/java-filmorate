@@ -9,13 +9,11 @@ import ru.yandex.practicum.filmorate.dto.UserRequest;
 import ru.yandex.practicum.filmorate.dto.UserResponse;
 import ru.yandex.practicum.filmorate.exception.DuplicatedDataException;
 import ru.yandex.practicum.filmorate.exception.NotFoundException;
-import ru.yandex.practicum.filmorate.exception.ValidationException;
 import ru.yandex.practicum.filmorate.mapper.UserMapper;
 import ru.yandex.practicum.filmorate.model.User;
+import ru.yandex.practicum.filmorate.storage.FriendshipStorage;
 import ru.yandex.practicum.filmorate.storage.UserStorage;
-import ru.yandex.practicum.filmorate.storage.dal.FriendshipDbStorage;
 
-import java.time.LocalDate;
 import java.util.Collection;
 import java.util.Optional;
 
@@ -37,9 +35,9 @@ public class UserService {
     private final UserStorage userStorage;
 
     //хранилище данных о дружбе пользователей и основная работа с ним
-    private final FriendshipDbStorage friendshipStorage;
+    private final FriendshipStorage friendshipStorage;
 
-    public UserService(@Qualifier("userDbStorage") UserStorage userStorage, FriendshipDbStorage friendshipStorage) {
+    public UserService(@Qualifier("userDbStorage") UserStorage userStorage, FriendshipStorage friendshipStorage) {
         this.userStorage = userStorage;
         this.friendshipStorage = friendshipStorage;
     }
@@ -59,16 +57,6 @@ public class UserService {
         Optional<User> alreadyExistUser = userStorage.findByEmail(userRequest.getEmail());
         if (alreadyExistUser.isPresent()) {
             throw new DuplicatedDataException("данный имейл уже используется (пользователь)");
-        }
-
-        //проверяем, чтобы логин не содержал пробелом
-        if (userRequest.getLogin().contains(" ")) {
-            throw new ValidationException("логин не может содержать пробел (пользователь)");
-        }
-
-        //проверяем, что день рождение не в будующем
-        if (userRequest.getBirthday().isAfter(LocalDate.now())) {
-            throw new ValidationException("день рождение не может быть в будующем (пользователь)");
         }
 
         User user = UserMapper.mapToUser(userRequest);

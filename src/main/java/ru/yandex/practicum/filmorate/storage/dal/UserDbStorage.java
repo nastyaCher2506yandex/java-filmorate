@@ -66,11 +66,4 @@ public class UserDbStorage extends BaseRepository<User> implements UserStorage {
                 user.getId());
         return user;
     }
-
-    @Override
-    public Collection<User> findUserLikedFilm(long idFilm) {
-        String query = "SELECT * FROM users WHERE id IN (SELECT id_user FROM liked_film WHERE id_film = ?)";
-
-        return findMany(query,idFilm);
-    }
 }

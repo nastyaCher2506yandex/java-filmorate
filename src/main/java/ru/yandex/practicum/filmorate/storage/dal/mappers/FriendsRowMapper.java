@@ -1,43 +1,53 @@
 package ru.yandex.practicum.filmorate.storage.dal.mappers;
 
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Component;
-import ru.yandex.practicum.filmorate.exception.NotFoundException;
 import ru.yandex.practicum.filmorate.model.Friendship;
 import ru.yandex.practicum.filmorate.model.User;
-import ru.yandex.practicum.filmorate.storage.UserStorage;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.util.Optional;
+import java.time.LocalDate;
 
 @Component
 public class FriendsRowMapper implements RowMapper<Friendship> {
-
-    private final UserStorage userStorage;
-
-    FriendsRowMapper(@Qualifier("userDbStorage") UserStorage userStorage) {
-        this.userStorage = userStorage;
-    }
 
     @Override
     public Friendship mapRow(ResultSet resultSet, int rowNum) throws SQLException {
         Friendship friendship = new Friendship();
 
-        long idUser = resultSet.getLong("id_user_1");
-        long idFriend = resultSet.getLong("id_user_2");
+        long idUser = resultSet.getLong("user_id");
+        long idFriend = resultSet.getLong("friend_id");
 
-        Optional<User> user = userStorage.findByIdUser(idUser);
-        Optional<User> userFriend = userStorage.findByIdUser(idFriend);
+        String loginUser = resultSet.getString("user_login");
+        String loginFriend = resultSet.getString("friend_login");
 
-        if (user.isEmpty() || userFriend.isEmpty()) {
-            throw new NotFoundException("пользователь(и) не на найден(ы)");
-        }
+        String nameUser = resultSet.getString("user_name");
+        String nameFriend = resultSet.getString("friend_name");
 
-        friendship.setUser1(user.get());
-        friendship.setUser2(userFriend.get());
+        String emailUser = resultSet.getString("user_email");
+        String emailFriend = resultSet.getString("friend_email");
 
+        LocalDate birthdayUser = resultSet.getObject("user_birthday",LocalDate.class);
+        LocalDate birthdayFriend = resultSet.getObject("friend_birthday",LocalDate.class);
+
+        User user = new User();
+        User friend = new User();
+
+        user.setId(idUser);
+        user.setLogin(loginUser);
+        user.setName(nameUser);
+        user.setEmail(emailUser);
+        user.setBirthday(birthdayUser);
+
+        friend.setId(idFriend);
+        friend.setLogin(loginFriend);
+        friend.setName(nameFriend);
+        friend.setEmail(emailFriend);
+        friend.setBirthday(birthdayFriend);
+
+        friendship.setUser1(user);
+        friendship.setUser2(friend);
         friendship.setStatusFriendship(resultSet.getString("status").equals("подтверждённая"));
 
         return friendship;

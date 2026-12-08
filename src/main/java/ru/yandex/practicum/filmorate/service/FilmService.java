@@ -12,12 +12,7 @@ import ru.yandex.practicum.filmorate.model.Film;
 import ru.yandex.practicum.filmorate.model.Genre;
 import ru.yandex.practicum.filmorate.model.Rating;
 import ru.yandex.practicum.filmorate.model.User;
-import ru.yandex.practicum.filmorate.storage.FilmStorage;
-import ru.yandex.practicum.filmorate.storage.UserStorage;
-import ru.yandex.practicum.filmorate.storage.dal.GenreDbStorage;
-import ru.yandex.practicum.filmorate.storage.dal.LikeFilmDbStorage;
-import ru.yandex.practicum.filmorate.storage.dal.PopularFilmDbStorage;
-import ru.yandex.practicum.filmorate.storage.dal.RatingDbStorage;
+import ru.yandex.practicum.filmorate.storage.*;
 
 import java.time.LocalDate;
 import java.util.*;
@@ -44,20 +39,21 @@ public class FilmService {
     private final UserStorage userStorage;
 
     //хранилище жанров
-    private final GenreDbStorage genreStorage;
+    private final GenreStorage genreStorage;
 
     //хранилище рейтингов фильма
-    private final RatingDbStorage ratingStorage;
+    private final RatingStorage ratingStorage;
 
     //хранилище популярных фильмов
-    private final PopularFilmDbStorage popularFilmDbStorage;
+    private final PopularFilmStorage popularFilmDbStorage;
 
     //хранилище лайков фильмов
-    private final LikeFilmDbStorage likeFilmStorage;
+    private final LikeFilmStorage likeFilmStorage;
 
     @Autowired
     public FilmService(@Qualifier("filmDbStorage") FilmStorage filmStorage, @Qualifier("userDbStorage") UserStorage userStorage,
-                       GenreDbStorage genreStorage, RatingDbStorage ratingStorage, PopularFilmDbStorage popularFilmDbStorage, LikeFilmDbStorage likeFilmStorage) {
+                       GenreStorage genreStorage, RatingStorage ratingStorage,
+                       PopularFilmStorage popularFilmDbStorage, LikeFilmStorage likeFilmStorage) {
         this.userStorage = userStorage;
         this.filmStorage = filmStorage;
         this.genreStorage = genreStorage;
@@ -90,16 +86,8 @@ public class FilmService {
             filmRequest.setDescription("");
         }
 
-        if (filmRequest.getDescription().length() > 200) {
-            throw new ValidationException("превышена максимальная длина описания фильма (200 символов) (фильм)");
-        }
-
         if (filmRequest.getReleaseDate().isBefore(LocalDate.of(1895,12,28))) {
-            throw new ValidationException("дата релиза раньше 28 декабря 1895 года (фильм)");
-        }
-
-        if (filmRequest.getDuration() <= 0) {
-            throw new ValidationException("продолжительность фильма <= 0 (фильм)");
+            throw new ValidationException("дата релиза позже 28 декабря 1895 года (фильм)");
         }
 
         Film film = FilmMapper.mapToFilm(filmRequest);
@@ -156,7 +144,7 @@ public class FilmService {
     }
 
     //удаление лайка
-    public LikeFilmsDto removeLike(long id, long idUser) {
+    public void removeLike(long id, long idUser) {
         //получаем фильм и пользователя
         Optional<Film> film = filmStorage.findByIdFilm(id);
         Optional<User> user = userStorage.findByIdUser(idUser);
@@ -171,7 +159,7 @@ public class FilmService {
 
         log.info("Пользователь с id={} удалил лайк у фильма с id={}", idUser, id);
 
-        return likeFilmStorage.removeLike(user.get().getId(), film.get().getId());
+        likeFilmStorage.removeLike(user.get().getId(), film.get().getId());
     }
 
     //вывод популярных фильмов (размер списка size)

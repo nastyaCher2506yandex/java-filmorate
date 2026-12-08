@@ -81,11 +81,6 @@ public class InMemoryUserStorage implements UserStorage {
                 .findFirst();
     }
 
-    @Override
-    public Collection<User> findUserLikedFilm(long idFilm) {
-        return List.of();
-    }
-
     //переопределение метода, который возращает пользователя по id
     @Override
     public Optional<User> findByIdUser(long userId) {

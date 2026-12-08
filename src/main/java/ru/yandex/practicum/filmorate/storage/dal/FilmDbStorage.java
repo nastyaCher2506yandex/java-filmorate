@@ -18,7 +18,21 @@ public class FilmDbStorage extends BaseRepository<Film> implements FilmStorage {
 
     @Override
     public Collection<Film> findAll() {
-        String query = "SELECT * FROM films";
+        String query = "SELECT f.id AS film_id, " +
+                "f.name AS film_name, " +
+                "f.description AS description, " +
+                "f.release_date AS release_date, " +
+                "f.duration AS duration, " +
+                "f.id_rating AS id_rating, " +
+                "r.name AS name_rating, " +
+                "STRING_AGG(g.id, ', ') AS genres_id, " +
+                "STRING_AGG(g.name, ', ') AS genres_name " +
+                "FROM films AS f " +
+                "LEFT JOIN genre_film AS gf ON gf.id_film = f.id " +
+                "LEFT JOIN genre AS g ON g.id = gf.id_genre " +
+                "LEFT JOIN rating AS r ON r.id = f.id_rating " +
+                "GROUP BY f.id, f.name, f.id, f.name,f.description,f.release_date,f.duration,f.id_rating,r.name " +
+                "ORDER BY f.id";
 
         return findMany(query);
     }
@@ -63,7 +77,22 @@ public class FilmDbStorage extends BaseRepository<Film> implements FilmStorage {
 
     @Override
     public Optional<Film> findByIdFilm(long filmId) {
-        String query = "SELECT * FROM films WHERE id = ?";
+        String query = "SELECT f.id AS film_id, " +
+                "f.name AS film_name, " +
+                "f.description AS description, " +
+                "f.release_date AS release_date, " +
+                "f.duration AS duration, " +
+                "f.id_rating AS id_rating, " +
+                "r.name AS name_rating, " +
+                "STRING_AGG(g.id, ', ') AS genres_id, " +
+                "STRING_AGG(g.name, ', ') AS genres_name " +
+                "FROM films AS f " +
+                "LEFT JOIN rating AS r ON r.id = f.id_rating " +
+                "LEFT JOIN genre_film AS gf ON gf.id_film = f.id " +
+                "LEFT JOIN genre AS g ON g.id = gf.id_genre " +
+                "WHERE f.id = ? " +
+                "GROUP BY f.id, f.name, f.id, f.name,f.description,f.release_date,f.duration,f.id_rating,r.name " +
+                "ORDER BY f.id";
 
         return findOne(query,filmId);
     }
